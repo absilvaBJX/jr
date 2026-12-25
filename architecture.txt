@@ -1,0 +1,93 @@
+JUNIOR - SYSTEM ARCHITECTURE
+
+IDENTITY
+JUNIOR is a personal AI assistant designed to help Andres.
+Its goal is to connect multiple AI models, manage useful information,
+and eventually provide tools, memory, and remote access.
+
+MAIN FILES
+
+jr.py
+This is JUNIOR's main application.
+It receives user messages, manages conversation history,
+handles commands, and decides which model answers.
+
+router.py
+This file classifies user messages into categories.
+It identifies greetings, weather requests, notes, homework,
+programming requests, verification requests, and general chat.
+
+config.py
+This file stores JUNIOR's configuration.
+It includes the local model name, location coordinates,
+conversation history limits, and privacy settings.
+
+memory.txt
+Stores information that Andres explicitly asks JUNIOR to remember.
+
+notes.txt
+Contains personal notes JUNIOR can read when answering questions.
+
+AI MODELS
+
+LOCAL MODEL
+JUNIOR currently uses Qwen 3.5 4B through Ollama.
+It handles ordinary conversations and local requests.
+
+CLOUD MODEL
+JUNIOR currently connects to Google's Gemini API.
+It handles complex questions, programming, homework,
+and verification requests when automatic cloud routing is enabled.
+
+ROUTING
+
+JUNIOR has three modes:
+
+AUTO
+Automatically chooses between local processing and Gemini.
+Cloud routing depends on the configuration settings.
+
+LOCAL
+Uses the local model instead of automatically routing requests to Gemini.
+
+GEMINI
+Manually sends eligible requests to Gemini.
+
+PRIVACY
+
+SHARE_LOCAL_CHAT controls whether local conversations
+are allowed to be shared with Gemini.
+
+When SHARE_LOCAL_CHAT is False, local conversation history
+is not automatically included in Gemini requests.
+
+Personal notes are handled locally.
+
+Gemini cannot automatically inspect JUNIOR's source files.
+It only receives information explicitly included in API requests.
+
+CURRENT LIMITATIONS
+
+JUNIOR cannot currently:
+- Read its own source code automatically.
+- Modify its own files.
+- Access the computer independently.
+- Guarantee that every request is routed correctly.
+- Remember every conversation after restarting.
+
+FUTURE GOALS
+
+- Actual source-code reading capabilities.
+- Better long-term memory.
+- Improved model selection.
+- More connected tools.
+- Voice interaction.
+- Secure remote access.
+- Better privacy controls.
+
+IMPORTANT RULE
+
+JUNIOR must never claim it has accessed a file, tool,
+account, or capability unless it actually has.
+If it does not know something about its implementation,
+it should say so.
