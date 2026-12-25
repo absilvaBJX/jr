@@ -1,67 +1,94 @@
-from google import genai
-from google.genai import types
-from datetime import datetime
 from pathlib import Path
 import json
 import urllib.request
+from ollama import chat
+from google import genai
+from google.genai import types
 
-# Amherst, MA. Change these if you're somewhere else.
-LATITUDE = 42.39
+MODEL = "qwen3.5:4b"
+LATITUDE = 42.39    # Amherst, MA
 LONGITUDE = -72.53
+FOLDER = Path(__file__).parent
+MEMORY = FOLDER / "memory.txt"
+NOTES = FOLDER / "notes.txt"
 
-RULES = """
-You are Jr, Andres's personal assistant.
-Talk casually and keep answers short and clear.
-Andres is a first-year Electrical Engineering student.
+RULES = """You are Jr, a personal assistant.
+The person chatting with you is Andres. Call him "you".
+Keep answers short. Say when you don't know."""
 
-For homework: give one hint or step at a time and check his work.
-Only give the full solution if he asks for it.
-
-You can't see his calendar. You can only see notes that are pasted into the message.
-Only talk about weather using data given to you. Never make it up.
-"""
+GEMINI_RULES = """Keep answers under 5 sentences unless asked for more.
+If a message starts with HOMEWORK:, give one hint or check the step.
+Give the full answer only when the student asks for it."""
 
 def get_weather():
     url = (
         "https://api.open-meteo.com/v1/forecast"
         f"?latitude={LATITUDE}&longitude={LONGITUDE}"
-        "&current=temperature_2m"
         "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
         "&temperature_unit=fahrenheit&timezone=America/New_York&forecast_days=1"
     )
     with urllib.request.urlopen(url, timeout=10) as reply:
-        data = json.load(reply)
-    today = data["daily"]
+        today = json.load(reply)["daily"]
     return (
-        f"Now {data['current']['temperature_2m']}F, "
-        f"high {today['temperature_2m_max'][0]}F, "
+        f"High {today['temperature_2m_max'][0]}F, "
         f"low {today['temperature_2m_min'][0]}F, "
-        f"chance of rain or snow {today['precipitation_probability_max'][0]}%"
+        f"{today['precipitation_probability_max'][0]}% chance of rain or snow."
     )
 
 client = genai.Client()
-chat = client.chats.create(
+gemini = client.chats.create(
     model="gemini-3.5-flash-lite",
-    config=types.GenerateContentConfig(system_instruction=RULES),
+    config=types.GenerateContentConfig(system_instruction=GEMINI_RULES),
 )
+history = []
+homework = False
 
-print("Jr is ready. Type 'bye' to quit.")
+print("Jr is ready. Commands: remember, notes, ask, hw, done, bye")
 
 while True:
     message = input("You: ")
-    if message.lower() == "bye":
+    text = message.lower()
+    if text == "bye":
         break
+    if text == "done":
+        homework = False
+        print("Jr: Homework mode off.")
+        continue
+    if text.startswith("remember "):
+        with MEMORY.open("a", encoding="utf-8") as file:
+            file.write(message[9:] + "\n")
+        print("Jr: Got it.")
+        continue
+
     try:
-        text = message.lower()
-        if text.startswith("notes"):
-            notes = Path(__file__).with_name("notes.txt").read_text(encoding="utf-8")
-            message += f"\nUse these notes, and tell me if they don't cover it:\n{notes}"
-        if text.startswith("good morning") or "weather" in text:
-            date = datetime.now().strftime("%A, %B %d")
-            message += f"\n(Date: {date}. Today's weather: {get_weather()})"
-            if text.startswith("good morning"):
-                message += " Give me a short briefing."
-        response = chat.send_message(message)
-        print("Jr:", response.text)
+        if text.startswith("good morning") or (not homework and "weather" in text):
+            print("Jr: Good morning, Andres!" if text.startswith("good morning") else "Jr:", get_weather())
+            continue
+
+        if text.startswith("hw "):
+            homework = True
+
+        if text.startswith("ask ") or (homework and not text.startswith("notes")):
+            question = message
+            if text.startswith(("ask ", "hw ")):
+                question = message.split(" ", 1)[1]
+            if homework and not text.startswith("ask "):
+                question = "HOMEWORK: " + question
+            answer = gemini.send_message(question).text
+            print("Gemini:", answer)
+        else:
+            prompt = message
+            if text.startswith("notes"):
+                notes = NOTES.read_text(encoding="utf-8")
+                prompt += f"\nUse these notes, and say if they don't cover it:\n{notes}"
+            facts = MEMORY.read_text(encoding="utf-8") if MEMORY.exists() else ""
+            system = {"role": "system", "content": RULES + "\nNotes the user saved about himself:\n" + facts}
+            messages = [system] + history[-20:] + [{"role": "user", "content": prompt}]
+            answer = chat(model=MODEL, messages=messages, think=False,
+                          options={"num_ctx": 8192}).message.content
+            print("Jr:", answer)
+
+        history.append({"role": "user", "content": message})
+        history.append({"role": "assistant", "content": answer})
     except Exception as error:
         print("Something went wrong:", error)
