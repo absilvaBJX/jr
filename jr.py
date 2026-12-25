@@ -73,10 +73,12 @@ def ask_local(prompt):
 
 print("Jr is ready. Commands: remember, notes, ask, hw, done, /local, /gemini, /auto, bye")
 
+last_question = ""
+
 while True:
     message = input("You: ")
-    text = message.lower()
-    if not text.strip():
+    text = message.lower().strip()
+    if not text:
         continue
     if text in ("/local", "/gemini", "/auto"):
         mode = text[1:]
@@ -93,16 +95,22 @@ while True:
             file.write(message[9:] + "\n")
         print("Jr: Got it.")
         continue
+    if text == "think harder":
+        if not last_question:
+            print("Jr: Ask me something first.")
+            continue
+        message = "ask Think carefully and answer this: " + last_question
 
     try:
         target, question, homework, reason = route(message, homework, mode)
 
         if target == "weather":
-            label = "Jr: Good morning, Andres!" if text.startswith("good morning") else "Jr:"
-            print(label, get_weather())
-            continue
-
-        if target == "gemini":
+            answer = get_weather()
+            if reason == "greeting":
+                answer = "Hey Andres! " + answer
+            share = config.SHARE_LOCAL_CHAT
+            print(f"Jr [{reason}]:", answer)
+        elif target == "gemini":
             answer = ask_gemini(question)
             share = True
             print(f"Gemini [{reason}]:", answer)
@@ -112,7 +120,7 @@ while True:
             if target == "notes":
                 share = False   # notes never go to Gemini
                 notes = NOTES.read_text(encoding="utf-8")
-                task = question[5:].lstrip(" :")
+                task = question[5:].lstrip(" :") if question.lower().startswith("notes") else question
                 prompt = (
                     f"Here is the full text of the notes:\n<notes>\n{notes}\n</notes>\n\n"
                     f"Using the text above, answer: {task}\n"
@@ -123,5 +131,7 @@ while True:
 
         history.append({"role": "user", "content": message, "share": share})
         history.append({"role": "assistant", "content": answer, "share": share})
+        if not message.startswith("ask Think carefully"):
+            last_question = message
     except Exception as error:
         print("Something went wrong:", error)
