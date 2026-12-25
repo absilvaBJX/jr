@@ -1,4 +1,4 @@
-def route(message, homework):
+def route(message, homework, mode):
     """Decides where a message goes. It doesn't call any AI."""
     text = message.lower()
 
@@ -11,13 +11,20 @@ def route(message, homework):
     if text.startswith("ask "):
         return "gemini", message.split(" ", 1)[1], homework, "ask"
 
-    if homework and not text.startswith("notes"):
-        question = message
-        if text.startswith("hw "):
-            question = message.split(" ", 1)[1]
-        return "gemini", "HOMEWORK: " + question, homework, "homework"
-
     if text.startswith("notes"):
         return "notes", message, homework, "notes"
 
-    return "local", message, homework, "chat"
+    task = message[3:] if text.startswith("hw ") else message
+
+    if mode == "local":
+        if homework:
+            task += "\n(Give one hint. No final answer unless I ask.)"
+        return "local", task, homework, "forced local"
+
+    if homework:
+        return "gemini", "HOMEWORK: " + task, homework, "homework"
+
+    if mode == "gemini":
+        return "gemini", task, homework, "forced gemini"
+
+    return "local", task, homework, "chat"

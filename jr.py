@@ -7,9 +7,6 @@ from ollama import chat
 from google import genai
 from google.genai import types
 
-MODEL = config.MODEL
-LATITUDE = config.LATITUDE
-LONGITUDE = config.LONGITUDE
 FOLDER = Path(__file__).parent
 MEMORY = FOLDER / "memory.txt"
 NOTES = FOLDER / "notes.txt"
@@ -25,7 +22,7 @@ Give the full answer only when the student asks for it."""
 def get_weather():
     url = (
         "https://api.open-meteo.com/v1/forecast"
-        f"?latitude={LATITUDE}&longitude={LONGITUDE}"
+        f"?latitude={config.LATITUDE}&longitude={config.LONGITUDE}"
         "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
         "&temperature_unit=fahrenheit&timezone=America/New_York&forecast_days=1"
     )
@@ -38,32 +35,52 @@ def get_weather():
     )
 
 client = None
-gemini = None
+history = []   # one history for both models
+homework = False
+mode = "auto"
 
-def get_gemini():
-    global client, gemini
-
+def ask_gemini(question):
+    global client
     if client is None:
         client = genai.Client()
 
-    if gemini is None:
-        gemini = client.chats.create(
-            model="gemini-3.5-flash-lite",
-            config=types.GenerateContentConfig(
-                system_instruction=GEMINI_RULES
-            ),
-        )
+    contents = []
+    for turn in history:
+        if turn["share"]:
+            role = "model" if turn["role"] == "assistant" else "user"
+            contents.append({"role": role, "parts": [{"text": turn["content"]}]})
+    contents = contents[-config.MAX_HISTORY:]
+    contents.append({"role": "user", "parts": [{"text": question}]})
 
-    return gemini
-history = []
-homework = False
+    response = client.models.generate_content(
+        model="gemini-3.5-flash-lite",
+        contents=contents,
+        config=types.GenerateContentConfig(system_instruction=GEMINI_RULES),
+    )
+    return response.text
 
-print("Jr is ready. Commands: remember, notes, ask, hw, done, bye")
+def ask_local(prompt):
+    facts = MEMORY.read_text(encoding="utf-8") if MEMORY.exists() else ""
+    system = {"role": "system", "content": RULES + "\nNotes the user saved about himself:\n" + facts}
+    past = [{"role": t["role"], "content": t["content"]} for t in history[-config.MAX_HISTORY:]]
+    response = chat(
+        model=config.MODEL,
+        messages=[system] + past + [{"role": "user", "content": prompt}],
+        think=False,
+        options={"num_ctx": config.CONTEXT_SIZE},
+    )
+    return response.message.content
+
+print("Jr is ready. Commands: remember, notes, ask, hw, done, /local, /gemini, /auto, bye")
 
 while True:
     message = input("You: ")
     text = message.lower()
     if not text.strip():
+        continue
+    if text in ("/local", "/gemini", "/auto"):
+        mode = text[1:]
+        print(f"Jr: Mode is now {mode}.")
         continue
     if text == "bye":
         break
@@ -78,7 +95,7 @@ while True:
         continue
 
     try:
-        target, question, homework, reason = route(message, homework)
+        target, question, homework, reason = route(message, homework, mode)
 
         if target == "weather":
             label = "Jr: Good morning, Andres!" if text.startswith("good morning") else "Jr:"
@@ -86,11 +103,14 @@ while True:
             continue
 
         if target == "gemini":
-            answer = get_gemini().send_message(question).text
-            print("Gemini:", answer)
+            answer = ask_gemini(question)
+            share = True
+            print(f"Gemini [{reason}]:", answer)
         else:
             prompt = question
+            share = config.SHARE_LOCAL_CHAT
             if target == "notes":
+                share = False   # notes never go to Gemini
                 notes = NOTES.read_text(encoding="utf-8")
                 task = question[5:].lstrip(" :")
                 prompt = (
@@ -98,18 +118,10 @@ while True:
                     f"Using the text above, answer: {task}\n"
                     "If the notes don't cover it, say so."
                 )
-            facts = MEMORY.read_text(encoding="utf-8") if MEMORY.exists() else ""
-            system = {"role": "system", "content": RULES + "\nNotes the user saved about himself:\n" + facts}
-            messages = [system] + history[-config.MAX_HISTORY:] + [{"role": "user", "content": prompt}]
-            answer = chat(
-                model=MODEL,
-                messages=messages,
-                think=False,
-                options={"num_ctx": config.CONTEXT_SIZE},
-            ).message.content
-            print("Jr:", answer)
+            answer = ask_local(prompt)
+            print(f"Jr [{reason}]:", answer)
 
-        history.append({"role": "user", "content": message})
-        history.append({"role": "assistant", "content": answer})
+        history.append({"role": "user", "content": message, "share": share})
+        history.append({"role": "assistant", "content": answer, "share": share})
     except Exception as error:
         print("Something went wrong:", error)
