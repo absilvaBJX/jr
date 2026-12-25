@@ -1,3 +1,4 @@
+import config
 from pathlib import Path
 import json
 import urllib.request
@@ -5,9 +6,9 @@ from ollama import chat
 from google import genai
 from google.genai import types
 
-MODEL = "qwen3.5:4b"
-LATITUDE = 42.39    # Amherst, MA
-LONGITUDE = -72.53
+MODEL = config.MODEL
+LATITUDE = config.LATITUDE
+LONGITUDE = config.LONGITUDE
 FOLDER = Path(__file__).parent
 MEMORY = FOLDER / "memory.txt"
 NOTES = FOLDER / "notes.txt"
@@ -35,11 +36,24 @@ def get_weather():
         f"{today['precipitation_probability_max'][0]}% chance of rain or snow."
     )
 
-client = genai.Client()
-gemini = client.chats.create(
-    model="gemini-3.5-flash-lite",
-    config=types.GenerateContentConfig(system_instruction=GEMINI_RULES),
-)
+client = None
+gemini = None
+
+def get_gemini():
+    global client, gemini
+
+    if client is None:
+        client = genai.Client()
+
+    if gemini is None:
+        gemini = client.chats.create(
+            model="gemini-3.5-flash-lite",
+            config=types.GenerateContentConfig(
+                system_instruction=GEMINI_RULES
+            ),
+        )
+
+    return gemini
 history = []
 homework = False
 
@@ -74,7 +88,7 @@ while True:
                 question = message.split(" ", 1)[1]
             if homework and not text.startswith("ask "):
                 question = "HOMEWORK: " + question
-            answer = gemini.send_message(question).text
+            answer = get_gemini().send_message(question).text
             print("Gemini:", answer)
         else:
             prompt = message
@@ -83,9 +97,16 @@ while True:
                 prompt += f"\nUse these notes, and say if they don't cover it:\n{notes}"
             facts = MEMORY.read_text(encoding="utf-8") if MEMORY.exists() else ""
             system = {"role": "system", "content": RULES + "\nNotes the user saved about himself:\n" + facts}
-            messages = [system] + history[-20:] + [{"role": "user", "content": prompt}]
-            answer = chat(model=MODEL, messages=messages, think=False,
-                          options={"num_ctx": 8192}).message.content
+            messages = [system] + history[-config.MAX_HISTORY:] + [
+    {"role": "user", "content": prompt}
+]
+            answer = chat(
+    model=MODEL,
+    messages=messages,
+    think=False,
+    options={"num_ctx": config.CONTEXT_SIZE}
+).message.content
+
             print("Jr:", answer)
 
         history.append({"role": "user", "content": message})
