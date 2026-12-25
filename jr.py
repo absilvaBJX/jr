@@ -1,4 +1,5 @@
 import config
+from router import route
 from pathlib import Path
 import json
 import urllib.request
@@ -62,6 +63,8 @@ print("Jr is ready. Commands: remember, notes, ask, hw, done, bye")
 while True:
     message = input("You: ")
     text = message.lower()
+    if not text.strip():
+        continue
     if text == "bye":
         break
     if text == "done":
@@ -75,38 +78,35 @@ while True:
         continue
 
     try:
-        if text.startswith("good morning") or (not homework and "weather" in text):
-            print("Jr: Good morning, Andres!" if text.startswith("good morning") else "Jr:", get_weather())
+        target, question, homework, reason = route(message, homework)
+
+        if target == "weather":
+            label = "Jr: Good morning, Andres!" if text.startswith("good morning") else "Jr:"
+            print(label, get_weather())
             continue
 
-        if text.startswith("hw "):
-            homework = True
-
-        if text.startswith("ask ") or (homework and not text.startswith("notes")):
-            question = message
-            if text.startswith(("ask ", "hw ")):
-                question = message.split(" ", 1)[1]
-            if homework and not text.startswith("ask "):
-                question = "HOMEWORK: " + question
+        if target == "gemini":
             answer = get_gemini().send_message(question).text
             print("Gemini:", answer)
         else:
-            prompt = message
-            if text.startswith("notes"):
+            prompt = question
+            if target == "notes":
                 notes = NOTES.read_text(encoding="utf-8")
-                prompt += f"\nUse these notes, and say if they don't cover it:\n{notes}"
+                task = question[5:].lstrip(" :")
+                prompt = (
+                    f"Here is the full text of the notes:\n<notes>\n{notes}\n</notes>\n\n"
+                    f"Using the text above, answer: {task}\n"
+                    "If the notes don't cover it, say so."
+                )
             facts = MEMORY.read_text(encoding="utf-8") if MEMORY.exists() else ""
             system = {"role": "system", "content": RULES + "\nNotes the user saved about himself:\n" + facts}
-            messages = [system] + history[-config.MAX_HISTORY:] + [
-    {"role": "user", "content": prompt}
-]
+            messages = [system] + history[-config.MAX_HISTORY:] + [{"role": "user", "content": prompt}]
             answer = chat(
-    model=MODEL,
-    messages=messages,
-    think=False,
-    options={"num_ctx": config.CONTEXT_SIZE}
-).message.content
-
+                model=MODEL,
+                messages=messages,
+                think=False,
+                options={"num_ctx": config.CONTEXT_SIZE},
+            ).message.content
             print("Jr:", answer)
 
         history.append({"role": "user", "content": message})
