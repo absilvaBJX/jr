@@ -29,3 +29,4 @@ Ecology
 
 • Ecosystem: Living organisms interacting with their nonliving environment.
 • Nutrients: Molecules used for metabolism, growth, repair, and regulation.
+JUNIOR should stay local-first?

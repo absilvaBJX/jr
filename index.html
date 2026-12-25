@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Junior</title>
+<style>
+  body{margin:0;background:#1b1840;color:#fff;font:16px "Trebuchet MS",sans-serif;display:flex;flex-direction:column;align-items:center}
+  #fit{width:100%;max-width:800px;overflow:hidden}
+  #stage{position:relative;width:800px;height:500px;transform-origin:top left}
+  #stage>svg{position:absolute;inset:0}
+  .who{position:absolute;width:80px;height:90px}
+  .who svg{width:100%;height:100%;overflow:visible}
+  #jr{width:60px;height:70px;left:370px;top:360px;transition:left .35s linear,top .35s linear;z-index:2}
+  .flip{animation:flip .9s}.jump{animation:jump .6s 2}.wiggle{animation:wig .4s 4}
+  @keyframes flip{50%{transform:translateY(-70px) rotate(-180deg)}100%{transform:rotate(-360deg)}}
+  @keyframes jump{50%{transform:translateY(-35px)}}
+  @keyframes wig{25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}
+  #gem{left:85px;top:100px;animation:jump 2.5s infinite}
+  #gpt{left:635px;top:100px;animation:wig 3s infinite}
+  #cla{left:360px;top:80px}
+  .bubble{position:absolute;display:none;background:#fff;color:#1b1840;border-radius:18px;padding:8px 14px;z-index:3}
+  #think{width:170px;text-align:center}
+  #gsay{left:170px;top:90px}
+  #say{width:min(760px,94%);box-sizing:border-box;position:static;max-height:180px;overflow:auto;white-space:pre-wrap;border:3px solid #7ce8c4}
+  form{display:flex;gap:8px;width:min(760px,94%);margin:12px 0}
+  input{flex:1;padding:12px;border-radius:12px;border:0;font:inherit}
+  button{padding:12px 20px;border-radius:12px;border:0;background:#7ce8c4;color:#1b1840;font:bold 16px "Trebuchet MS",sans-serif}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="fit"><div id="stage">
+  <svg viewBox="0 0 800 500" id="world"></svg>
+  <div class="who" id="gem"></div>
+  <div class="who" id="cla"></div>
+  <div class="who" id="gpt"></div>
+  <div class="who" id="jr"></div>
+  <div class="bubble" id="think"></div>
+  <div class="bubble" id="gsay">Hmm, let me see!</div>
+</div></div>
+<div class="bubble" id="say" role="status"></div>
+<form id="ask">
+  <input id="q" placeholder="Ask Junior anything" autocomplete="off" aria-label="Ask Junior anything">
+  <button>Ask</button>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+// Throne platforms, stairs and Junior's floor
+let art = '';
+const box = (x,y,w,h,c,r=6) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${c}"/>`;
+[[125,'#5b7cff'],[400,'#e8a15c'],[675,'#35b58f']].forEach(([x,c],i) => {
+  art += box(x-48,70,96,120,c,40) + box(x-65,190,130,18,'#8d86d6');
+  art += `<text x="${x}" y="228" fill="#fff" text-anchor="middle">${['Gemini','Claude','ChatGPT'][i]}</text>`;
+});
+for (let i=1;i<8;i++){
+  art += box(300-i*16-24,430-i*30,48,10,'#6b64b8') + box(500+i*16-24,430-i*30,48,10,'#6b64b8');
+}
+art += box(130,430,540,26,'#8d86d6',13);
+$('world').innerHTML = art;
+
+// Little characters (original designs)
+const eyes = '<circle cx="30" cy="42" r="5"/><circle cx="50" cy="42" r="5"/><circle cx="32" cy="40" r="1.8" fill="#fff"/><circle cx="52" cy="40" r="1.8" fill="#fff"/>';
+const smile = '<path d="M29 55q11 12 22 0" fill="none" stroke="#111" stroke-width="3" stroke-linecap="round"/>';
+const feet = c => `<ellipse cx="27" cy="82" rx="10" ry="6" fill="${c}"/><ellipse cx="53" cy="82" rx="10" ry="6" fill="${c}"/>`;
+const pal = (body, extra) => `<svg viewBox="0 0 80 90">${feet(body)}${extra}<rect x="10" y="18" width="60" height="62" rx="28" fill="${body}"/>`;
+$('gem').innerHTML = pal('#8fa8ff','<path d="M28 22L14 2M52 22L66 2" stroke="#8fa8ff" stroke-width="5"/><circle cx="14" cy="4" r="7" fill="#ffd45c"/><circle cx="66" cy="4" r="7" fill="#ff8fc7"/>') + eyes + '<path d="M28 54q12 18 24 0z" fill="#111"/><path d="M36 62q4 10 9 0" fill="#ff7b9c"/></svg>';
+$('cla').innerHTML = pal('#f0b47a','<path d="M24 24L40 0l16 24z" fill="#7a4d8f"/>') + eyes + '<path d="M22 32l15 4M58 32l-15 4M32 60h16" stroke="#111" stroke-width="3" stroke-linecap="round"/></svg>';
+$('gpt').innerHTML = pal('#6fd6b0','<circle cx="40" cy="12" r="11" fill="#e8fff6"/>') + eyes + smile + '</svg>';
+$('jr').innerHTML = pal('#fff','<path d="M40 20V6" stroke="#fff" stroke-width="4"/><circle cx="40" cy="6" r="6" fill="#7ce8c4"/>') + eyes + smile + '<circle cx="21" cy="52" r="5" fill="#ffb3c7"/><circle cx="59" cy="52" r="5" fill="#ffb3c7"/></svg>';
+
+const jr = $('jr');
+let busy = false, pos = {x:400, y:430};
+function move(x,y){
+  pos = {x,y};
+  jr.style.left = (x-30)+'px'; jr.style.top = (y-70)+'px';
+  $('think').style.left = Math.min(x+25,620)+'px'; $('think').style.top = Math.max(y-120,0)+'px';
+}
+async function trick(name){
+  const body = jr.firstChild;
+  body.style.display = 'block';
+  body.classList.remove('flip','jump','wiggle'); void body.getBoundingClientRect();
+  body.classList.add(name);
+}
+setInterval(() => {
+  if (busy) return;
+  const n = Math.random();
+  if (n < .5) move(280 + Math.random()*260, 430);
+  else trick(n < .7 ? 'flip' : n < .85 ? 'jump' : 'wiggle');
+}, 1800);
+
+const stairs = [[300,430],...[1,2,3,4,5,6,7].map(i => [300-i*16,430-i*30]),[175,190]];
+async function walk(path){ for (const [x,y] of path){ move(x,y); await wait(370); } }
+async function visitGemini(){
+  $('think').textContent = 'I need Gemini for this…';
+  await wait(900); await walk(stairs);
+  $('gsay').style.display = 'block';
+  await wait(1200);
+}
+
+$('ask').onsubmit = async e => {
+  e.preventDefault();
+  const message = $('q').value.trim();
+  if (!message || busy) return;
+  busy = true; $('q').value = ''; $('say').style.display = 'none';
+  move(400,430);
+  $('think').style.display = 'block'; $('think').textContent = 'Thinking…';
+  let trip = null, reply = '';
+  const handle = text => {
+    if (text.startsWith('(')) return;
+    if (text.includes('Let me ask Gemini')) { trip = visitGemini(); return; }
+    reply += (reply ? '\n' : '') + text.replace(/^(JUNIOR|Gemini): /,'');
+  };
+  try {
+    const res = await fetch('/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message})});
+    if (!res.ok) throw new Error(res.status);
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buffer = '';
+    for (;;){
+      const {value, done} = await reader.read();
+      if (done) break;
+      buffer += dec.decode(value, {stream:true});
+      const lines = buffer.split('\n'); buffer = lines.pop();
+      lines.forEach(l => handle(JSON.parse(l)));
+    }
+  } catch (err) {
+    reply = 'I can’t reach my brain. Check that app.py is still running.';
+  }
+  if (trip){
+    await trip;
+    $('gsay').style.display = 'none'; $('think').textContent = 'Got it!';
+    await walk([...stairs].reverse()); await walk([[400,430]]);
+  }
+  $('think').style.display = 'none';
+  $('say').textContent = reply || '…'; $('say').style.display = 'block';
+  trick('jump'); await wait(1300); busy = false;
+};
+
+function fit(){
+  const s = $('fit').clientWidth/800;
+  $('stage').style.transform = `scale(${s})`; $('fit').style.height = 500*s+'px';
+}
+addEventListener('resize', fit); fit();
+</script>
+</body>
+</html>
